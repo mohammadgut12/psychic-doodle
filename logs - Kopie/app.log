@@ -1,0 +1,13 @@
+"time": "2026-01-16 14:36:36" "level": "INFO" "logger": "app" "module": "logging_config" "function": "setup_logging" "line": "141" "message": "Logging initialized" "extra": ""
+"time": "2026-01-16 14:36:36" "level": "INFO" "logger": "uvicorn.error" "module": "server" "function": "serve" "line": "76" "message": "Started server process [22248]" "extra": ""
+"time": "2026-01-16 14:36:36" "level": "INFO" "logger": "uvicorn.error" "module": "on" "function": "startup" "line": "46" "message": "Waiting for application startup." "extra": ""
+"time": "2026-01-16 14:36:36" "level": "INFO" "logger": "uvicorn.error" "module": "on" "function": "startup" "line": "60" "message": "Application startup complete." "extra": ""
+"time": "2026-01-16 14:37:27" "level": "INFO" "logger": "uvicorn.error" "module": "server" "function": "shutdown" "line": "264" "message": "Shutting down" "extra": ""
+"time": "2026-01-16 14:37:27" "level": "INFO" "logger": "uvicorn.error" "module": "on" "function": "shutdown" "line": "65" "message": "Waiting for application shutdown." "extra": ""
+"time": "2026-01-16 14:37:27" "level": "INFO" "logger": "uvicorn.error" "module": "on" "function": "shutdown" "line": "76" "message": "Application shutdown complete." "extra": ""
+"time": "2026-01-16 14:37:27" "level": "INFO" "logger": "uvicorn.error" "module": "server" "function": "serve" "line": "86" "message": "Finished server process [22248]" "extra": ""
+{"time": "2026-01-16 15:12:08", "level": "INFO", "logger": "app", "message": "Logging initialized", "module": "logging_config", "function": "setup_logging", "line": "64"}
+{"time": "2026-01-16 15:22:22", "level": "INFO", "logger": "app", "message": "Logging initialized", "module": "logging_config", "function": "setup_logging", "line": "64"}
+{"time": "2026-01-16 15:33:43", "level": "INFO", "logger": "app", "message": "Logging initialized", "module": "logging_config", "function": "setup_logging", "line": "64"}
+{"time": "2026-01-16 15:39:11", "level": "INFO", "logger": "app", "message": "Logging initialized", "module": "logging_config", "function": "setup_logging", "line": "64"}
+{"time": "2026-01-16 15:44:17", "level": "INFO", "logger": "app", "message": "Logging initialized", "module": "logging_config", "function": "setup_logging", "line": "64"}

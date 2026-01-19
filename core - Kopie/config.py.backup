@@ -1,0 +1,411 @@
+from typing import List, Optional, Any, Dict
+from pathlib import Path
+from pydantic_settings import BaseSettings
+from pydantic import  validator, Field, SecretStr, PostgresDsn, RedisDsn, HttpUrl, EmailStr
+from pydantic.networks import AnyHttpUrl
+import secrets
+import os
+
+
+class Settings(BaseSettings):
+    """
+    تنظیمات جامع اپلیکیشن با قابلیت‌های:
+    - بارگذاری از .env و متغیرهای محیطی
+    - اعتبارسنجی پیشرفته
+    - گروه‌بندی منطقی
+    - مقادیر پیش‌فرض امن
+    """
+    
+    # ==================== Basic App Configuration ====================
+    APP_NAME: str = "MOFA Enterprise"
+    APP_VERSION: str = "1.0.0"
+    API_V1_STR: str = "/api/v1"
+    PROJECT_ROOT: Path = Path(__file__).parent.parent
+    
+    # ==================== Security & Cryptography ====================
+    SECRET_KEY: SecretStr = Field(
+        default_factory=lambda: secrets.token_urlsafe(64),
+        description="کلید مخفی برای JWT و cryptography"
+    )
+    ALGORITHM: str = "HS256"
+    
+    # JWT Tokens Configuration
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(
+        default=30,
+        ge=5,
+        le=1440,  # 24 hours
+        description="مدت اعتبار access token به دقیقه"
+    )
+    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(
+        default=7,
+        ge=1,
+        le=30,
+        description="مدت اعتبار refresh token به روز"
+    )
+    VERIFY_TOKEN_EXPIRE_DAYS: int = Field(
+        default=3,
+        ge=1,
+        le=7,
+        description="مدت اعتبار توکن تأیید ایمیل"
+    )
+    RESET_TOKEN_EXPIRE_HOURS: int = Field(
+        default=2,
+        ge=1,
+        le=24,
+        description="مدت اعتبار توکن بازنشانی رمز عبور"
+    )
+    
+    # Password Security
+    PASSWORD_MIN_LENGTH: int = Field(default=8, ge=6, le=128)
+    PASSWORD_MAX_LENGTH: int = Field(default=128, ge=8, le=256)
+    PASSWORD_RESET_TIMEOUT: int = Field(default=15, description="دقیقه")
+    
+    # CORS
+    BACKEND_CORS_ORIGINS: List[AnyHttpUrl] = [
+        "http://localhost:3000",
+        "http://localhost:8000",
+        "https://mofa.local",
+        "https://admin.mofa.local"
+    ]
+    
+    # ==================== Database Configuration ====================
+    POSTGRES_SERVER: str = Field("localhost", env="POSTGRES_HOST")
+    POSTGRES_USER: str = Field("postgres", env="POSTGRES_USER")
+    POSTGRES_PASSWORD: SecretStr = Field("postgres", env="POSTGRES_PASSWORD")
+    POSTGRES_DB: str = Field("mofa_db", env="POSTGRES_DB")
+    POSTGRES_PORT: int = Field(5432, ge=1024, le=65535, env="POSTGRES_PORT")
+    
+    @property
+    def SQLALCHEMY_DATABASE_URI(self) -> PostgresDsn:
+        """ساخت URL اتصال به دیتابیس"""
+        return PostgresDsn.build(
+            scheme="postgresql+asyncpg",
+            user=self.POSTGRES_USER,
+            password=self.POSTGRES_PASSWORD.get_secret_value(),
+            host=self.POSTGRES_SERVER,
+            port=str(self.POSTGRES_PORT),
+            path=f"/{self.POSTGRES_DB}",
+        )
+    
+    SYNC_DATABASE_URI: Optional[str] = None
+    
+    @property
+    def SQLALCHEMY_SYNC_DATABASE_URI(self) -> str:
+        """URL اتصال همزمان برای Alembic و عملیات خاص"""
+        if self.SYNC_DATABASE_URI:
+            return self.SYNC_DATABASE_URI
+        
+        return f"postgresql://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD.get_secret_value()}@" \
+               f"{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+    
+    # Database Pool Settings
+    DB_POOL_SIZE: int = Field(default=20, ge=5, le=100)
+    DB_MAX_OVERFLOW: int = Field(default=10, ge=0, le=50)
+    DB_POOL_RECYCLE: int = Field(default=3600, description="ثانیه")
+    DB_ECHO_SQL: bool = Field(default=False)
+    
+    # ==================== Redis Configuration ====================
+    REDIS_HOST: str = Field("localhost", env="REDIS_HOST")
+    REDIS_PORT: int = Field(6379, ge=1024, le=65535, env="REDIS_PORT")
+    REDIS_PASSWORD: Optional[SecretStr] = Field(None, env="REDIS_PASSWORD")
+    REDIS_DB: int = Field(0, ge=0, le=15, env="REDIS_DB")
+    
+    @property
+    def REDIS_URL(self) -> RedisDsn:
+        """ساخت URL اتصال به Redis"""
+        auth = f":{self.REDIS_PASSWORD.get_secret_value()}" if self.REDIS_PASSWORD else ""
+        return RedisDsn.build(
+            scheme="redis",
+            host=self.REDIS_HOST,
+            port=str(self.REDIS_PORT),
+            path=f"/{self.REDIS_DB}",
+            user=auth if auth else None
+        )
+    
+    # Redis Cache Configuration
+    CACHE_DEFAULT_TTL: int = Field(default=300, description="ثانیه")
+    SESSION_TTL: int = Field(default=3600, description="ثانیه")
+    RATE_LIMIT_TTL: int = Field(default=60, description="ثانیه")
+    
+    # ==================== Email Configuration ====================
+    SMTP_HOST: str = Field("smtp.gmail.com")
+    SMTP_PORT: int = Field(587, ge=1, le=65535)
+    SMTP_USERNAME: Optional[str] = Field(None)
+    SMTP_PASSWORD: Optional[SecretStr] = Field(None)
+    SMTP_TLS: bool = Field(default=True)
+    SMTP_SSL: bool = Field(default=False)
+    
+    EMAILS_FROM_EMAIL: EmailStr = Field("noreply@mofa.local")
+    EMAILS_FROM_NAME: str = Field("MOFA Enterprise")
+    
+    # Email Templates
+    EMAIL_TEMPLATES_DIR: Path = Field("email-templates/")
+    EMAIL_CONFIRMATION_TEMPLATE: str = Field("email-verification.html")
+    PASSWORD_RESET_TEMPLATE: str = Field("password-reset.html")
+    WELCOME_TEMPLATE: str = Field("welcome.html")
+    
+    @property
+    def EMAIL_ENABLED(self) -> bool:
+        """بررسی فعال بودن سرویس ایمیل"""
+        return all([
+            self.SMTP_HOST,
+            self.SMTP_PORT,
+            self.SMTP_USERNAME,
+            self.SMTP_PASSWORD
+        ])
+    
+    # ==================== File Storage ====================
+    UPLOAD_DIR: Path = Field("uploads/")
+    MAX_UPLOAD_SIZE: int = Field(
+        default=10 * 1024 * 1024,  # 10MB
+        description="حداکثر حجم آپلود به بایت"
+    )
+    ALLOWED_EXTENSIONS: List[str] = Field(
+        default=["jpg", "jpeg", "png", "gif", "pdf", "doc", "docx", "xls", "xlsx"]
+    )
+    
+    # ==================== Logging Configuration ====================
+    LOG_LEVEL: str = Field("INFO", pattern="^(DEBUG|INFO|WARNING|ERROR|CRITICAL)$")
+    LOG_FORMAT: str = Field(
+        "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    )
+    LOG_FILE: Optional[Path] = Field("logs/app.log")
+    LOG_ROTATION: str = Field("1 day")
+    LOG_RETENTION: str = Field("30 days")
+    
+    # ==================== Monitoring & Metrics ====================
+    ENABLE_METRICS: bool = Field(default=True)
+    METRICS_PORT: int = Field(default=9090, ge=1024, le=65535)
+    HEALTH_CHECK_PATH: str = Field("/health")
+    
+    # ==================== Rate Limiting ====================
+    RATE_LIMIT_ENABLED: bool = Field(default=True)
+    RATE_LIMIT_REQUESTS: int = Field(default=100, ge=1, description="درخواست در دقیقه")
+    RATE_LIMIT_BURST: int = Field(default=10, ge=1, description="درخواست burst")
+    
+    # ==================== Feature Flags ====================
+    FEATURE_REGISTRATION_ENABLED: bool = Field(default=True)
+    FEATURE_EMAIL_VERIFICATION_REQUIRED: bool = Field(default=True)
+    FEATURE_PHONE_VERIFICATION_ENABLED: bool = Field(default=False)
+    FEATURE_TWO_FACTOR_AUTH: bool = Field(default=False)
+    FEATURE_API_DOCS: bool = Field(default=True)
+    
+    # ==================== Environment & Deployment ====================
+    ENVIRONMENT: str = Field(
+        "development",
+        pattern="^(development|staging|production|testing)$"
+    )
+    DEBUG: bool = Field(default=False)
+    TESTING: bool = Field(default=False)
+    
+    # Server Configuration
+    HOST: str = Field("0.0.0.0")
+    PORT: int = Field(8000, ge=1024, le=65535)
+    WORKERS: int = Field(
+        default=4,
+        ge=1,
+        le=os.cpu_count() * 2 + 1 if os.cpu_count() else 4
+    )
+    
+    # ==================== External Services ====================
+    # SMS Gateway
+    SMS_API_KEY: Optional[SecretStr] = Field(None)
+    SMS_API_URL: Optional[HttpUrl] = Field("https://api.sms.ir/v1/send")
+    
+    # Payment Gateway
+    PAYMENT_GATEWAY_URL: Optional[HttpUrl] = Field(None)
+    PAYMENT_MERCHANT_ID: Optional[str] = Field(None)
+    PAYMENT_API_KEY: Optional[SecretStr] = Field(None)
+    
+    # CDN
+    CDN_URL: Optional[HttpUrl] = Field("https://cdn.mofa.local")
+    
+    # ==================== Application Specific ====================
+    DEFAULT_USER_ROLE: str = Field("user")
+    ADMIN_EMAILS: List[EmailStr] = Field(["admin@mofa.local"])
+    SUPPORT_EMAIL: EmailStr = Field("support@mofa.local")
+    
+    # Business Rules
+    MAX_USERS_PER_ACCOUNT: int = Field(default=50, ge=1)
+    SESSION_TIMEOUT: int = Field(default=3600, description="ثانیه")
+    PASSWORD_HISTORY_COUNT: int = Field(default=5, ge=1, le=10)
+    
+    # ==================== Validators ====================
+    @validator("BACKEND_CORS_ORIGINS", pre=True)
+    def assemble_cors_origins(cls, v):
+        """تبدیل رشته به لیست URL برای CORS"""
+        if isinstance(v, str):
+            if v.lower() == "all":
+                return ["*"]
+            return [i.strip() for i in v.split(",")]
+        elif isinstance(v, (list, tuple)):
+            return v
+        return v
+    
+    @validator("UPLOAD_DIR")
+    def create_upload_dir(cls, v):
+        """ایجاد دایرکتوری آپلود در صورت عدم وجود"""
+        upload_path = Path(v)
+        upload_path.mkdir(parents=True, exist_ok=True)
+        return upload_path
+    
+    @validator("LOG_FILE")
+    def create_log_dir(cls, v):
+        """ایجاد دایرکتوری لاگ در صورت عدم وجود"""
+        if v:
+            log_path = Path(v)
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+        return v
+    
+    @validator("EMAIL_TEMPLATES_DIR")
+    def validate_email_templates_dir(cls, v):
+        """اعتبارسنجی وجود دایرکتوری تمپلیت‌های ایمیل"""
+        templates_dir = Path(v)
+        if not templates_dir.exists():
+            raise ValueError(f"Email templates directory not found: {templates_dir}")
+        
+        # بررسی وجود فایل‌های تمپلیت ضروری
+        required_templates = [
+            cls.__fields__["EMAIL_CONFIRMATION_TEMPLATE"].default,
+            cls.__fields__["PASSWORD_RESET_TEMPLATE"].default,
+            cls.__fields__["WELCOME_TEMPLATE"].default
+        ]
+        
+        for template in required_templates:
+            template_path = templates_dir / template
+            if not template_path.exists():
+                raise ValueError(f"Email template not found: {template_path}")
+        
+        return templates_dir
+    
+    @validator("SECRET_KEY", pre=True)
+    def validate_secret_key(cls, v):
+        """اعتبارسنجی طول و قدرت SECRET_KEY"""
+        if v == "CHANGE_ME_TO_A_SECURE_RANDOM_KEY":
+            print("⚠️  WARNING: Using default SECRET_KEY. Change it in production!")
+            return secrets.token_urlsafe(64)
+        
+        if len(v) < 32:
+            raise ValueError("SECRET_KEY must be at least 32 characters long")
+        
+        return v
+    
+    @validator("ENVIRONMENT")
+    def set_debug_based_on_environment(cls, v, values):
+        """تنظیم DEBUG بر اساس محیط"""
+        if v == "development":
+            values["DEBUG"] = True
+        elif v == "production":
+            values["DEBUG"] = False
+            values["LOG_LEVEL"] = "WARNING"
+        return v
+    
+    class Config:
+        env_file = ".env"
+        env_file_encoding = "utf-8"
+        case_sensitive = True
+        validate_assignment = True
+        
+        @classmethod
+        def customise_sources(
+            cls,
+            init_settings,
+            env_settings,
+            file_secret_settings,
+        ):
+            """اولویت‌بندی منابع تنظیمات"""
+            return (
+                init_settings,
+                env_settings,
+                file_secret_settings,
+            )
+
+
+# Global settings instance
+settings = Settings()
+
+# برای دسترسی آسان‌تر
+def get_settings() -> Settings:
+    """دریافت تنظیمات (مفید برای dependency injection)"""
+    return settings
+
+
+# Utility functions
+def is_development() -> bool:
+    """بررسی محیط توسعه"""
+    return settings.ENVIRONMENT == "development"
+
+
+def is_production() -> bool:
+    """بررسی محیط production"""
+    return settings.ENVIRONMENT == "production"
+
+
+def is_testing() -> bool:
+    """بررسی محیط تست"""
+    return settings.ENVIRONMENT == "testing" or settings.TESTING
+
+
+# ایجاد دایرکتوری‌های مورد نیاز
+def setup_directories():
+    """ایجاد دایرکتوری‌های ضروری"""
+    directories = [
+        settings.UPLOAD_DIR,
+        Path("logs"),
+        Path("temp"),
+        Path("backups")
+    ]
+    
+    for directory in directories:
+        directory.mkdir(parents=True, exist_ok=True)
+
+
+# مثال فایل .env پیشنهادی
+"""
+# Application
+APP_NAME=MOFA Enterprise
+APP_VERSION=1.0.0
+ENVIRONMENT=development
+DEBUG=true
+
+# Security
+SECRET_KEY=your-secret-key-here-minimum-32-chars
+ALGORITHM=HS256
+ACCESS_TOKEN_EXPIRE_MINUTES=30
+REFRESH_TOKEN_EXPIRE_DAYS=7
+
+# Database
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_USER=mofa_user
+POSTGRES_PASSWORD=secure_password
+POSTGRES_DB=mofa_db
+
+# Redis
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_PASSWORD=
+REDIS_DB=0
+
+# Email
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USERNAME=your-email@gmail.com
+SMTP_PASSWORD=your-app-password
+EMAILS_FROM_EMAIL=noreply@mofa.local
+
+# CORS (comma separated)
+BACKEND_CORS_ORIGINS=http://localhost:3000,http://localhost:8000
+
+# Logging
+LOG_LEVEL=DEBUG
+LOG_FILE=logs/app.log
+
+# Features
+FEATURE_EMAIL_VERIFICATION_REQUIRED=true
+FEATURE_TWO_FACTOR_AUTH=false
+
+# External
+SMS_API_KEY=your-sms-api-key
+PAYMENT_MERCHANT_ID=your-merchant-id
+"""
